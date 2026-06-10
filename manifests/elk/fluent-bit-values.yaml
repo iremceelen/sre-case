@@ -1,0 +1,32 @@
+config:
+  service: |
+    [SERVICE]
+        Flush 1
+        Daemon Off
+        Log_Level info
+
+  inputs: |
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*.log
+        Tag kube.*
+        Parser cri
+
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Merge_Log On
+        Keep_Log Off
+        K8S-Logging.Parser On
+        K8S-Logging.Exclude Off
+
+  outputs: |
+    [OUTPUT]
+        Name es
+        Match *
+        Host elasticsearch-master.logging.svc
+        Port 9200
+        Logstash_Format On
+        tls On
+        tls.verify Off

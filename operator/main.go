@@ -25,6 +25,8 @@ const (
 	checkInterval  = 30 * time.Second
 )
 
+var lastRemediationTime time.Time
+
 func main() {
 	ctx := context.Background()
 
@@ -54,12 +56,28 @@ func main() {
 		if err != nil {
 			fmt.Println("prometheus query error:", err)
 		} else {
-			fmt.Println("test_app_errors_total:", errorValue)
+			fmt.Printf("Errors in last 5 minutes: %.0f\n", errorValue)
 
 			if errorValue >= errorThreshold {
-				err := remediateTestAppPod(ctx, clientset)
-				if err != nil {
-					fmt.Println("pod remediation error:", err)
+
+				if !lastRemediationTime.IsZero() &&
+					time.Since(lastRemediationTime) < 5*time.Minute {
+
+					remaining := 5*time.Minute - time.Since(lastRemediationTime)
+
+					fmt.Printf(
+						"Remediation cooldown active. Remaining: %.0f seconds\n",
+						remaining.Seconds(),
+					)
+
+				} else {
+
+					err := remediateTestAppPod(ctx, clientset)
+					if err != nil {
+						fmt.Println("pod remediation error:", err)
+					} else {
+						lastRemediationTime = time.Now()
+					}
 				}
 			}
 		}
@@ -77,7 +95,7 @@ func main() {
 func getErrorMetric(ctx context.Context, promAPI promv1.API) (float64, error) {
 	result, warnings, err := promAPI.Query(
 		ctx,
-		"test_app_errors_total",
+		"increase(test_app_errors_total[5m])",
 		time.Now(),
 	)
 
@@ -118,7 +136,7 @@ func remediateTestAppPod(ctx context.Context, clientset *kubernetes.Clientset) e
 
 	pod := pods.Items[0]
 
-	fmt.Println("specific error threshold exceeded")
+	fmt.Printf("Auto-remediation triggered. Error count in last 5 minutes exceeded threshold %.0f\n", errorThreshold)
 	fmt.Println("deleting unhealthy pod:", pod.Name)
 
 	err = clientset.CoreV1().
